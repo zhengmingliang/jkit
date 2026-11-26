@@ -5,6 +5,10 @@
 `jkit-captcha` 的 `behavior` 包提供缺口定位、人类轨迹合成、行为规则自检与开源协议客户端
 四个纯 JDK8 组件；`jkit-captcha-bench` 提供带真值的离线校准基准与端到端成功率基准。
 
+> **模块位置**：`jkit-captcha-bench` 已于 2026-11-26 迁至
+> [jkit-example](https://github.com/zhengmingliang/jkit-example) 仓库（含完整 16 个 commit 历史），
+> 本文中所有 `jkit-captcha-bench/...` 路径与命令示例均需在 **jkit-example 仓库根目录**执行。
+
 > 本文同时回答两个问题：**怎么通用**（方法论，适用于任意行为验证码厂商）与
 > **对 tianai 具体怎么解**（实验数据全部来自本文所述基准的可复现运行）。
 
@@ -186,10 +190,12 @@ BehaviorCaptchaSolver solver = new BehaviorCaptchaSolver(
         new GeetestProtocol(config), new GeetestRulePack(), new SliderCaptchaSolver(), new Random());
 ```
 
-基准工具（`jkit-captcha-bench`，依赖 `cloud.tianai.captcha:tianai-captcha:1.5.6`，仅基准使用；
+基准工具（`jkit-captcha-bench`，已迁至 jkit-example 仓库；依赖
+`cloud.tianai.captcha:tianai-captcha:1.5.6`，仅基准使用；
 `TianaiServerBenchMain` 已改走编排器 + 协议 SPI，自证适配层全链路）：
 
 ```bash
+# 在 jkit-example 仓库根目录执行
 # 离线校准：定位误差分布 + 轨迹规则自检（带 randomX 真值）
 java -cp jkit-captcha-bench/target/classes:$CP \
   com.alianga.jkit.captcha.bench.behavior.TianaiOfflineBenchMain 100
