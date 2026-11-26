@@ -51,7 +51,6 @@
         <module>jkit-storage</module>
         <module>jkit-storage-svn</module>
         <module>jkit-captcha</module>
-        <module>jkit-captcha-bench</module>
     </modules>
 
     <properties>
