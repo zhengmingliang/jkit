@@ -97,6 +97,17 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-source-plugin</artifactId>
                 <version>3.3.1</version>
+                <configuration>
+                    <!-- sources jar 只保留 Java 源码与 pom：
+                         1) excludeResources：不打 src/main/resources（本模块含 65MB ONNX 模型等二进制，
+                            模型由主 jar 提供，源码包无需重复携带）；
+                         2) excludes：防止误落到 src/main/java 下的 target/（如基准数据集图片）被打包，
+                            与根 .gitignore 的 target/ 规则对齐。 -->
+                    <excludeResources>true</excludeResources>
+                    <excludes>
+                        <exclude>**/target/**</exclude>
+                    </excludes>
+                </configuration>
                 <executions>
                     <execution>
                         <phase>package</phase>
