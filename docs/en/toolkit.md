@@ -172,6 +172,48 @@ The ciphertext format is standard Base64 of `salt(8) + XOR ciphertext (same leng
 byte[] tiger = new AwaruaTiger().computeHash(data);
 ```
 
+### Chinese national ciphers SM2 / SM3 / SM4: zero dependencies, at parity or faster than BouncyCastle
+
+`SM3Digest` / `SM4Cipher` / `SM2Cipher` are pure-JDK implementations of the Chinese commercial cryptography standards (GM/T 0004 / 0002 / 0003) with no third-party dependencies. JMH benchmarking against BouncyCastle 1.86 under the same usage pattern: SM3 at parity; SM2 encrypts ~25% faster and decrypts ~45% faster; SM4 bulk throughput at parity. Correctness has been cross-verified by three independent implementations (byte-identical ciphertexts with BouncyCastle and Hutool, plus a cross-check against the standalone JS library sm-crypto).
+
+**SM3** produces a 32-byte digest; entry points are stateless and thread-safe; `hex` returns lowercase 64-char hexadecimal.
+
+```java
+String hex = SM3Digest.hex("abc".getBytes());
+```
+
+**SM4** takes a 16-byte key and PKCS7 padding; pass `null` as `iv` for ECB, or a 16-byte IV for CBC.
+
+```java
+byte[] c = SM4Cipher.encrypt(key, iv, plain);   // one-shot call: key schedule runs once per call
+byte[] p = SM4Cipher.decrypt(key, iv, c);
+```
+
+For repeated encryption/decryption under the same key (e.g. local sensitive-field encryption) **use an instance**: the 32-round key schedule completes at construction time and is never repeated per block; instances are read-only and thread-safe, with bulk throughput matching BouncyCastle's stateful usage. Raw block primitives are `encryptBlock` / `decryptBlock`.
+
+```java
+SM4Cipher sm4 = new SM4Cipher(key);             // recommended: reuse per key
+byte[] c = sm4.encryptCbc(iv, plain);           // or encryptEcb / decryptCbc / encryptBlock...
+```
+
+**SM2** public-key encryption emits the **raw C1C3C2 format** of GM/T 0009: uncompressed point `04||X||Y`(65) + `C3`(32) + `C2`(same length as plaintext), total `plaintext length + 97`; ciphertexts decrypt directly with BouncyCastle `SM2Engine(Mode.C1C3C2)` and Hutool `SM2`. Public keys are accepted as 65-byte `04||X||Y` or 64-byte `X||Y`; private keys are 32 bytes.
+
+```java
+byte[] pub = SM2Cipher.derivePublic(privateKey);   // derive public key (65 bytes)
+byte[] c = SM2Cipher.encrypt(pub, plain);          // one-shot call
+byte[] p = SM2Cipher.decrypt(privateKey, c);
+```
+
+For repeated encryption under the same key pair **use an instance**: the public key's wNAF precomputation table is built once at construction, and every subsequent encryption goes through fixed-base multiplication—faster than the per-call table of the static entry point. Internally the implementation uses Jacobian projective coordinates + wNAF windows + Barrett reduction with a single inversion at the end—this is where it pulls ahead of BouncyCastle.
+
+```java
+SM2Cipher sm2 = new SM2Cipher(privateKey, pub);    // both encrypt and decrypt
+SM2Cipher enc = new SM2Cipher(pub);                // encrypt-only; decrypt throws IllegalArgumentException
+byte[] c = sm2.encrypt(plain);
+```
+
+Two interoperability notes: jkit supports encrypting an **empty plaintext** (fixed 97-byte ciphertext), while BouncyCastle's SM2Engine rejects empty-plaintext encryption and its decryption of an empty C2 has a flawed C3 check (reproduced on 1.78~1.86)—avoid empty plaintexts in cross-library interactions. Ciphertexts are parsed as raw C1C3C2 bytes; when talking to implementations whose C1 lacks the `04` prefix (e.g. sm-crypto and some JS libraries), prepend `04` before decrypting.
+
 ## base64
 
 `Base64Utils` coexists with the JDK's `java.util.Base64` **deliberately—it is not a duplicate implementation**:

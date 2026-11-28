@@ -122,7 +122,7 @@ YamlDocument doc = YamlDocument.parse(yamlText);
 | `jkit-curl-codegen`（独立模块） | **curl 转源码**：一键生成 OkHttp / requests / fetch / Go 等 10+ 语言调用代码，[README](jkit-curl-codegen/README.md) |
 | `jkit-mock`（独立模块） | **Mock 数据生成 + 本地 Mock 服务**：字段模式（30 种字段类型、5 个快速模板、自定义字段）+ 模板模式（完整 Mock.js 规范：DTD 规则、58 个占位符、正则反向生成、Schema 推导），一键导出 JSON / CSV / SQL INSERT / XML；`MockHttpServer` 提供零依赖本地 Mock HTTP 服务（路径模板 / 延迟 / 动态 Schema / 回显 / 热更新），[README](jkit-mock/README.md) |
 | `jkit-storage`（独立模块） | **统一多存储平台文件管理**：一套 `FileStorage` 接口读写本地 / FTP / SFTP / WebDAV / S3 与三十余个兼容云（阿里 OSS、腾讯 COS、七牛 Kodo、MinIO、R2 等），统一错误模型，内置跨存储对比、增量同步与全量迁移，[README](jkit-storage/README.md) |
-| `com.alianga.jkit.crypto` 等 | AES-GCM/DES/RSA-OAEP/摘要、图片验证码、线程池、反射、校验等，[文档](docs/toolkit.md) |
+| `com.alianga.jkit.crypto` 等 | AES-GCM/国密 SM2·SM3·SM4/DES/RSA-OAEP/摘要、图片验证码、线程池、反射、校验等，[文档](docs/toolkit.md) |
 
 完整 API 文档（中文 12,000+ 行，另有英文版）：**[jkit.alianga.com](https://jkit.alianga.com)** · [English docs](https://jkit.alianga.com/en/)
 

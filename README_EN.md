@@ -106,7 +106,7 @@ YamlDocument doc = YamlDocument.parse(yamlText);
 | `com.alianga.jkit.csv` | **CSV**: table model, POJO mapping, streaming read/write — [docs](https://jkit.alianga.com/en/csv) |
 | `jkit-notify` (module) | **Notifications**: DingTalk/WeCom/Feishu/ServerChan/Bark/SMTP/Webhook, optional Slack/Telegram/SMS — [docs](https://jkit.alianga.com/en/notify) |
 | `jkit-curl-codegen` (module) | **curl → source code**: generate OkHttp / requests / fetch / Go and 10+ more targets — [README](jkit-curl-codegen/README.md) |
-| `com.alianga.jkit.crypto` etc. | AES-GCM/DES/RSA-OAEP/digests, captcha images, thread pools, reflection, validation — [docs](https://jkit.alianga.com/en/toolkit) |
+| `com.alianga.jkit.crypto` etc. | AES-GCM/Chinese national ciphers SM2·SM3·SM4/DES/RSA-OAEP/digests, captcha images, thread pools, reflection, validation — [docs](https://jkit.alianga.com/en/toolkit) |
 
 Full API documentation (12,000+ lines, Chinese and English): **[jkit.alianga.com](https://jkit.alianga.com)**
 

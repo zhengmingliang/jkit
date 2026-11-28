@@ -49,6 +49,10 @@
 - 新增 `behavior` 包：行为验证码（滑块类）通用解算。`SliderGapLocator` 三策略缺口定位（形状环梯度匹配 / 内容区 SSD / 平铺灰芯反推，summed-area table 腐蚀，纯 Java 无外部依赖），`SliderCaptchaSolver` 按置信度融合并把缺口坐标转成轨迹；`HumanTrajectoryGenerator` 合成缓入加速 + 过冲回修 + 微抖的人类拖拽轨迹；`TianaiTrackRules` 本地移植 tianai-captcha 开源版 `BasicCaptchaTrackValidator` 的 7 条行为规则供出门前自检；`TianaiCaptchaClient` 实现开源 demo 协议（/gen 取图兼容 data URI / 裸 base64 / URL，/check 提交 `{id, data:{...trackList}}`）。内嵌同契约 HTTP 服务端实测：定位 100/100（最大误差 2px）、端到端 20/20 通过（行为规则全开，单次 ~117ms）。方案与实验数据见 `docs/captcha-behavior.md`。
 - 新增厂商 SPI：`BehaviorCaptchaProtocol`（取验证码/提交答案的厂商契约翻译）与 `TrackRulePack`（厂商行为规则自检）两个适配点 + 厂商无关编排器 `BehaviorCaptchaSolver`（失败码驱动重试：过期/位置错换图重试，轨迹被拒/参数错立即停止）；tianai 实现为 `TianaiBehaviorProtocol` / `TianaiTrackRulePack`，新厂商只需填两个实现类（可运行样例见 `BehaviorCaptchaSolverTest` 的假厂商）。
 
+**jkit-core**
+
+- 新增国密算法实现（纯 JDK，零第三方依赖）：`SM3Digest` 杂凑（GM/T 0004，32 字节摘要 / 小写 hex）、`SM4Cipher` 分组密码（GM/T 0002，ECB / CBC + PKCS7，`iv` 为空走 ECB）、`SM2Cipher` 公钥加密（GM/T 0003，密文为 GM/T 0009 的 C1C3C2 原始格式 `04||C1(65)||C3(32)||C2`，公钥收 64 / 65 字节）。JMH 与 BouncyCastle 1.86 同口径实测：SM3 持平；SM4 批量持平——静态批量路径每次调用只做一次密钥扩展；SM2 加密快约 25%、解密快约 45%——点乘走 Jacobian 射影坐标 + wNAF 窗口 + Barrett 约减，全程无逐次仿射求逆（G 固定基点表进程级懒加载，运行时点按窗口临时建表）。同密钥 / 同密钥对重复加解密推荐实例化：`new SM4Cipher(key)` 构造即完成轮密钥扩展（`encryptEcb` / `decryptEcb` / `encryptCbc` / `decryptCbc` / 单分组 `encryptBlock` / `decryptBlock`，线程安全）；`new SM2Cipher(privateKey, publicKey)` 与 `new SM2Cipher(publicKey)`（只加密）构造时为公钥建好 wNAF 预计算表，实例 `encrypt` / `decrypt` 全走固定基点乘法。静态入口签名与输出逐字节不变。正确性经三方交叉验证：与 BouncyCastle、Hutool 密文逐字节互解（SM4 三方逐字节一致、SM2 双向互操作），独立 JS 实现 sm-crypto 对照通过；支持加密空明文（密文 97 字节；BouncyCastle 1.78~1.86 拒绝加密空明文且解密空 C2 时 C3 校验有缺陷，跨库交互避免空明文）。选型与用法见 `docs/toolkit.md` 国密小节。
+
 ### 修复
 
 **jkit-core**

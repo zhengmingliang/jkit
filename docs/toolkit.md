@@ -172,6 +172,48 @@ byte[] restored = ContextObfuscator.deobfuscate(wrapped, username, String.valueO
 byte[] tiger = new AwaruaTiger().computeHash(data);
 ```
 
+### 国密 SM2 / SM3 / SM4：零依赖实现，性能持平或超越 BouncyCastle
+
+`SM3Digest` / `SM4Cipher` / `SM2Cipher` 是纯 JDK 实现的商用密码算法（GM/T 0004 / 0002 / 0003），不引入任何第三方依赖。JMH 与 BouncyCastle 1.86 同口径实测：SM3 持平；SM2 加密快约 25%、解密快约 45%；SM4 批量持平。已通过三方正确性交叉验证（与 BouncyCastle、Hutool 密文逐字节互解 + 独立 JS 实现 sm-crypto 对照）。
+
+**SM3** 摘要 32 字节，入口无状态、线程安全；`hex` 输出小写 64 位十六进制。
+
+```java
+String hex = SM3Digest.hex("abc".getBytes());
+```
+
+**SM4** 密钥 16 字节，PKCS7 填充；`iv` 传 `null` 走 ECB，传 16 字节 IV 走 CBC。
+
+```java
+byte[] c = SM4Cipher.encrypt(key, iv, plain);   // 一次性调用：内部只做一次密钥扩展
+byte[] p = SM4Cipher.decrypt(key, iv, c);
+```
+
+同一密钥反复加解密（本地敏感字段加密这类场景）**用实例**：构造即完成 32 轮密钥扩展，之后每个分组不再重复扩展；实例只读、线程安全，批量吞吐与 BouncyCastle 的有状态用法持平。单分组原语用 `encryptBlock` / `decryptBlock`。
+
+```java
+SM4Cipher sm4 = new SM4Cipher(key);             // 推荐：同密钥复用
+byte[] c = sm4.encryptCbc(iv, plain);           // 或 encryptEcb / decryptCbc / encryptBlock...
+```
+
+**SM2** 公钥加密，密文为 GM/T 0009 的 **C1C3C2 原始格式**：未压缩点 `04||X||Y`(65) + `C3`(32) + `C2`(明文等长)，总长 `明文长度 + 97`，与 BouncyCastle `SM2Engine(Mode.C1C3C2)`、Hutool `SM2` 的密文可直接互解。公钥收 65 字节 `04||X||Y` 或 64 字节 `X||Y`，私钥 32 字节。
+
+```java
+byte[] pub = SM2Cipher.derivePublic(privateKey);   // 私钥推公钥（65 字节）
+byte[] c = SM2Cipher.encrypt(pub, plain);          // 一次性调用
+byte[] p = SM2Cipher.decrypt(privateKey, c);
+```
+
+同一密钥对反复加密**用实例**：构造时为公钥建好 wNAF 预计算表，之后每次加密全部走固定基点乘法，比每次建表的静态入口更快。内部实现是 Jacobian 射影坐标 + wNAF 窗口 + Barrett 约减，整个点乘只有收尾一次求逆——这是相对 BouncyCastle 反超的性能来源。
+
+```java
+SM2Cipher sm2 = new SM2Cipher(privateKey, pub);    // 加解密都用
+SM2Cipher enc = new SM2Cipher(pub);                // 只加密；decrypt 抛 IllegalArgumentException
+byte[] c = sm2.encrypt(plain);
+```
+
+互操作注意两点：jkit 支持加密**空明文**（密文固定 97 字节），而 BouncyCastle 的 SM2Engine 拒绝加密空明文、且解密空 C2 时的 C3 校验有缺陷（1.78~1.86 实测复现），跨库交互避免传空明文；密文按 C1C3C2 原始字节解析，对接「C1 不带 `04` 前缀」的实现（如 sm-crypto、部分 JS 库）时先补 `04` 再解密。
+
 ## base64
 
 `Base64Utils` 与 JDK 的 `java.util.Base64` **有意并存，不是重复实现**：
