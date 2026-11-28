@@ -2,7 +2,10 @@ package com.alianga.jkit.crypto;
 
 /**
  * SM4 分组密码，对齐 GM/T 0002。密钥 16 字节。
- * {@link #encrypt(byte[], byte[], byte[])} 使用 PKCS7 填充；{@code iv} 为空时走 ECB，否则走 CBC。
+ * 静态入口保持原签名：{@link #encrypt(byte[], byte[], byte[])} 使用 PKCS7 填充，
+ * {@code iv} 为空时走 ECB，否则走 CBC。
+ * 重复加解密推荐实例化 {@link #SM4Cipher(byte[])}：构造时完成一次 32 轮密钥扩展，
+ * 之后每个分组不再重复扩展，吞吐与 BouncyCastle 的有状态用法持平。
  *
  * @author 郑明亮
  */
@@ -32,7 +35,81 @@ public final class SM4Cipher {
 
     private static final int BLOCK = 16;
 
-    private SM4Cipher() {
+    /** 实例持有 32 轮轮密钥，只读，线程安全。 */
+    private final int[] rk;
+
+    /**
+     * 新增：有状态用法。构造即完成密钥扩展，适合同一密钥重复加解密的场景。
+     *
+     * @param key 16 字节密钥
+     */
+    public SM4Cipher(byte[] key) {
+        if (key == null || key.length != BLOCK) {
+            throw new IllegalArgumentException("SM4 密钥必须是 16 字节");
+        }
+        this.rk = roundKeys(key);
+    }
+
+    /**
+     * 加密一个 16 字节分组，不做填充。
+     *
+     * @param block 16 字节明文
+     * @return 16 字节密文
+     */
+    public byte[] encryptBlock(byte[] block) {
+        return blockCrypt(requireBlock(block), rk, true);
+    }
+
+    /**
+     * 解密一个 16 字节分组，不做填充。
+     *
+     * @param block 16 字节密文
+     * @return 16 字节明文
+     */
+    public byte[] decryptBlock(byte[] block) {
+        return blockCrypt(requireBlock(block), rk, false);
+    }
+
+    /**
+     * PKCS7 + ECB 批量加密，等价于静态 {@link #encrypt(byte[], byte[], byte[])} 传空 IV。
+     *
+     * @param data 明文
+     * @return 密文
+     */
+    public byte[] encryptEcb(byte[] data) {
+        return pkcs7Crypt(data, null, rk, true);
+    }
+
+    /**
+     * PKCS7 + ECB 批量解密。
+     *
+     * @param data 密文
+     * @return 明文
+     */
+    public byte[] decryptEcb(byte[] data) {
+        return pkcs7Crypt(data, null, rk, false);
+    }
+
+    /**
+     * PKCS7 + CBC 批量加密。
+     *
+     * @param iv   16 字节 IV
+     * @param data 明文
+     * @return 密文
+     */
+    public byte[] encryptCbc(byte[] iv, byte[] data) {
+        return pkcs7Crypt(data, requireIv(iv), rk, true);
+    }
+
+    /**
+     * PKCS7 + CBC 批量解密。
+     *
+     * @param iv   16 字节 IV
+     * @param data 密文
+     * @return 明文
+     */
+    public byte[] decryptCbc(byte[] iv, byte[] data) {
+        return pkcs7Crypt(data, requireIv(iv), rk, false);
     }
 
     /**
@@ -43,7 +120,8 @@ public final class SM4Cipher {
      * @return 16 字节密文
      */
     public static byte[] encryptBlock(byte[] key, byte[] block) {
-        return cryptBlock(key, block, true);
+        requireKey(key);
+        return blockCrypt(requireBlock(block), roundKeys(key), true);
     }
 
     /**
@@ -54,11 +132,13 @@ public final class SM4Cipher {
      * @return 16 字节明文
      */
     public static byte[] decryptBlock(byte[] key, byte[] block) {
-        return cryptBlock(key, block, false);
+        requireKey(key);
+        return blockCrypt(requireBlock(block), roundKeys(key), false);
     }
 
     /**
      * PKCS7 加密。{@code iv} 为空走 ECB，否则走 CBC，IV 必须是 16 字节。
+     * 密钥扩展只做一次，与分块数量无关。
      *
      * @param key  16 字节密钥
      * @param iv   CBC 的 IV，ECB 传 {@code null}
@@ -66,24 +146,8 @@ public final class SM4Cipher {
      * @return 密文
      */
     public static byte[] encrypt(byte[] key, byte[] iv, byte[] data) {
-        byte[] plain = data == null ? new byte[0] : data;
-        byte[] padded = pkcs7Pad(plain);
-        if (iv == null) {
-            return ecb(key, padded, true);
-        }
-        requireIv(iv);
-        byte[] out = new byte[padded.length];
-        byte[] prev = iv.clone();
-        byte[] block = new byte[BLOCK];
-        for (int offset = 0; offset < padded.length; offset += BLOCK) {
-            for (int i = 0; i < BLOCK; i++) {
-                block[i] = (byte) (padded[offset + i] ^ prev[i]);
-            }
-            byte[] cipher = encryptBlock(key, block);
-            System.arraycopy(cipher, 0, out, offset, BLOCK);
-            prev = cipher;
-        }
-        return out;
+        requireKey(key);
+        return pkcs7Crypt(data, iv == null ? null : requireIv(iv), roundKeys(key), true);
     }
 
     /**
@@ -95,56 +159,114 @@ public final class SM4Cipher {
      * @return 明文
      */
     public static byte[] decrypt(byte[] key, byte[] iv, byte[] data) {
+        requireKey(key);
+        return pkcs7Crypt(data, iv == null ? null : requireIv(iv), roundKeys(key), false);
+    }
+
+    private static byte[] pkcs7Crypt(byte[] data, byte[] iv, int[] rk, boolean encrypt) {
+        if (encrypt) {
+            byte[] plain = data == null ? new byte[0] : data;
+            byte[] padded = pkcs7Pad(plain);
+            byte[] out = new byte[padded.length];
+            if (iv == null) {
+                ecbLoop(padded, out, rk, true);
+            } else {
+                cbcEncrypt(padded, out, iv, rk);
+            }
+            return out;
+        }
         if (data == null || data.length == 0 || data.length % BLOCK != 0) {
             throw new IllegalArgumentException("SM4 密文长度必须是 16 的倍数");
         }
-        byte[] padded;
-        if (iv == null) {
-            padded = ecb(key, data, false);
-        } else {
-            requireIv(iv);
-            padded = new byte[data.length];
-            byte[] prev = iv;
-            byte[] block = new byte[BLOCK];
-            for (int offset = 0; offset < data.length; offset += BLOCK) {
-                System.arraycopy(data, offset, block, 0, BLOCK);
-                byte[] plain = decryptBlock(key, block);
-                for (int i = 0; i < BLOCK; i++) {
-                    padded[offset + i] = (byte) (plain[i] ^ prev[i]);
-                }
-                prev = block.clone();
-            }
-        }
-        return pkcs7Unpad(padded);
-    }
-
-    private static byte[] ecb(byte[] key, byte[] data, boolean encrypt) {
         byte[] out = new byte[data.length];
-        byte[] block = new byte[BLOCK];
-        for (int offset = 0; offset < data.length; offset += BLOCK) {
-            System.arraycopy(data, offset, block, 0, BLOCK);
-            byte[] next = cryptBlock(key, block, encrypt);
-            System.arraycopy(next, 0, out, offset, BLOCK);
+        if (iv == null) {
+            ecbLoop(data, out, rk, false);
+        } else {
+            cbcDecrypt(data, out, iv, rk);
         }
-        return out;
+        return pkcs7Unpad(out);
     }
 
-    private static byte[] cryptBlock(byte[] key, byte[] block, boolean encrypt) {
-        if (key == null || key.length != BLOCK) {
-            throw new IllegalArgumentException("SM4 密钥必须是 16 字节");
-        }
-        if (block == null || block.length != BLOCK) {
-            throw new IllegalArgumentException("SM4 分组必须是 16 字节");
-        }
-        int[] rk = roundKeys(key);
+    /** ECB 循环：密钥扩展已完成，逐分组就地变换。 */
+    private static void ecbLoop(byte[] in, byte[] out, int[] rk, boolean encrypt) {
         int[] x = new int[36];
-        for (int i = 0; i < 4; i++) {
-            x[i] = word(block, i * 4);
+        for (int offset = 0; offset < in.length; offset += BLOCK) {
+            x[0] = word(in, offset);
+            x[1] = word(in, offset + 4);
+            x[2] = word(in, offset + 8);
+            x[3] = word(in, offset + 12);
+            rounds(x, rk, encrypt);
+            put(out, offset, x[35]);
+            put(out, offset + 4, x[34]);
+            put(out, offset + 8, x[33]);
+            put(out, offset + 12, x[32]);
         }
+    }
+
+    private static void cbcEncrypt(byte[] in, byte[] out, byte[] iv, int[] rk) {
+        int[] x = new int[36];
+        int c0 = word(iv, 0);
+        int c1 = word(iv, 4);
+        int c2 = word(iv, 8);
+        int c3 = word(iv, 12);
+        for (int offset = 0; offset < in.length; offset += BLOCK) {
+            x[0] = word(in, offset) ^ c0;
+            x[1] = word(in, offset + 4) ^ c1;
+            x[2] = word(in, offset + 8) ^ c2;
+            x[3] = word(in, offset + 12) ^ c3;
+            rounds(x, rk, true);
+            c0 = x[35];
+            c1 = x[34];
+            c2 = x[33];
+            c3 = x[32];
+            put(out, offset, c0);
+            put(out, offset + 4, c1);
+            put(out, offset + 8, c2);
+            put(out, offset + 12, c3);
+        }
+    }
+
+    private static void cbcDecrypt(byte[] in, byte[] out, byte[] iv, int[] rk) {
+        int[] x = new int[36];
+        int p0 = word(iv, 0);
+        int p1 = word(iv, 4);
+        int p2 = word(iv, 8);
+        int p3 = word(iv, 12);
+        for (int offset = 0; offset < in.length; offset += BLOCK) {
+            int c0 = word(in, offset);
+            int c1 = word(in, offset + 4);
+            int c2 = word(in, offset + 8);
+            int c3 = word(in, offset + 12);
+            x[0] = c0;
+            x[1] = c1;
+            x[2] = c2;
+            x[3] = c3;
+            rounds(x, rk, false);
+            put(out, offset, x[35] ^ p0);
+            put(out, offset + 4, x[34] ^ p1);
+            put(out, offset + 8, x[33] ^ p2);
+            put(out, offset + 12, x[32] ^ p3);
+            p0 = c0;
+            p1 = c1;
+            p2 = c2;
+            p3 = c3;
+        }
+    }
+
+    /** 32 轮迭代，加密用 rk 正序，解密用 rk 逆序。 */
+    private static void rounds(int[] x, int[] rk, boolean encrypt) {
         for (int i = 0; i < 32; i++) {
             int k = encrypt ? rk[i] : rk[31 - i];
             x[i + 4] = x[i] ^ t(x[i + 1] ^ x[i + 2] ^ x[i + 3] ^ k);
         }
+    }
+
+    private static byte[] blockCrypt(byte[] block, int[] rk, boolean encrypt) {
+        int[] x = new int[36];
+        for (int i = 0; i < 4; i++) {
+            x[i] = word(block, i * 4);
+        }
+        rounds(x, rk, encrypt);
         byte[] out = new byte[BLOCK];
         put(out, 0, x[35]);
         put(out, 4, x[34]);
@@ -244,9 +366,23 @@ public final class SM4Cipher {
         return out;
     }
 
-    private static void requireIv(byte[] iv) {
-        if (iv.length != BLOCK) {
+    private static void requireKey(byte[] key) {
+        if (key == null || key.length != BLOCK) {
+            throw new IllegalArgumentException("SM4 密钥必须是 16 字节");
+        }
+    }
+
+    private static byte[] requireBlock(byte[] block) {
+        if (block == null || block.length != BLOCK) {
+            throw new IllegalArgumentException("SM4 分组必须是 16 字节");
+        }
+        return block;
+    }
+
+    private static byte[] requireIv(byte[] iv) {
+        if (iv == null || iv.length != BLOCK) {
             throw new IllegalArgumentException("SM4 的 IV 必须是 16 字节");
         }
+        return iv;
     }
 }
